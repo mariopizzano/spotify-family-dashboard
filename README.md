@@ -20,7 +20,7 @@ A self-hosted web dashboard for running a shared **Spotify Premium Family** plan
 - **Admin approval of reported payments** — approve with optional corrections (amount, date, method, notes) or reject with a note; the member is notified by email.
 - **Payment history** — filterable by member, date range and method, with pagination.
 - **CSV export** — export the filtered payment history as a semicolon-separated UTF-8 CSV.
-- **Italian email reminders with an automatic schedule** — a daily in-process scheduler sends `before`, `due` and `after` reminders based on configurable offsets, with per-charge/per-day deduplication.
+- **Italian email reminders with an automatic schedule** — a daily in-process scheduler sends `before`, `due` and `after` reminders based on configurable offsets, with per-charge/per-day deduplication. Rendered examples: [`docs/email-examples/index.html`](docs/email-examples/index.html).
 - **Email log** — every invite, reset, reminder, confirmation, rejection and test email is recorded with status (`QUEUED`, `SENT`, `FAILED`), error text and metadata.
 - **Settings** — plan name and cost, billing day, due day, reminder offsets, IBAN and account holder, cash payments, payment instructions, sender address and reply-to, plus a switch to open or close public self-registration, all editable from the admin UI.
 - **Dark and light UI** — responsive React interface with a persisted theme toggle.
