@@ -14,7 +14,7 @@ import {
 } from "../../../components/ui";
 import { formatMoney, todayInputValue } from "../../../lib/format";
 import type { Payment, PaymentMethod } from "../../../types";
-import { useMembers } from "../hooks";
+import { useMembers, usePeriods } from "../hooks";
 import {
   PAYMENT_METHOD_LABELS,
   centsToEuroInput,
@@ -27,6 +27,7 @@ const METHODS: PaymentMethod[] = ["BANK", "CASH", "OTHER"];
 
 interface PaymentFormState {
   userId: string;
+  periodId: string;
   amount: string;
   paidAt: string;
   method: PaymentMethod;
@@ -39,17 +40,21 @@ export function PaymentFormModal({
   onClose,
   initialUserId,
   initialAmountCents,
+  initialPeriodId,
 }: {
   open: boolean;
   onClose: () => void;
   initialUserId?: string;
   initialAmountCents?: number;
+  initialPeriodId?: string;
 }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const membersQuery = useMembers();
+  const periodsQuery = usePeriods();
   const [form, setForm] = useState<PaymentFormState>({
     userId: "",
+    periodId: "",
     amount: "",
     paidAt: todayInputValue(),
     method: "BANK",
@@ -65,6 +70,7 @@ export function PaymentFormModal({
     }
     setForm({
       userId: initialUserId ?? "",
+      periodId: initialPeriodId ?? "",
       amount:
         initialAmountCents !== undefined && initialAmountCents > 0
           ? centsToEuroInput(initialAmountCents)
@@ -76,11 +82,12 @@ export function PaymentFormModal({
     });
     setErrors({});
     setUnallocatedCents(null);
-  }, [open, initialUserId, initialAmountCents]);
+  }, [open, initialUserId, initialAmountCents, initialPeriodId]);
 
   const mutation = useMutation({
     mutationFn: (payload: {
       userId: string;
+      periodId?: string;
       amountCents: number;
       paidAt: string;
       method: PaymentMethod;
@@ -134,6 +141,7 @@ export function PaymentFormModal({
 
     mutation.mutate({
       userId: form.userId,
+      periodId: form.periodId || undefined,
       amountCents,
       paidAt: form.paidAt,
       method: form.method,
@@ -143,13 +151,14 @@ export function PaymentFormModal({
   };
 
   const members = membersQuery.data ?? [];
+  const periods = periodsQuery.data ?? [];
 
   return (
     <Modal
       open={open}
       onClose={onClose}
       title="Registra pagamento"
-      description="Il pagamento viene allocato automaticamente alle quote più vecchie."
+      description="Scegli il periodo da saldare: la sua quota viene pagata per prima, il resto va alle quote più vecchie."
       footer={
         unallocatedCents !== null ? (
           <Button onClick={onClose}>Chiudi</Button>
@@ -203,6 +212,27 @@ export function PaymentFormModal({
               onChange={(value) => update("userId", value)}
               disabled={membersQuery.isLoading}
             />
+          </Field>
+
+          <Field
+            label="Periodo (opzionale)"
+            htmlFor="payment-period"
+            hint="Senza selezione il pagamento viene allocato alle quote più vecchie."
+          >
+            <Select
+              id="payment-period"
+              value={form.periodId}
+              onChange={(event) => update("periodId", event.target.value)}
+              disabled={periodsQuery.isLoading}
+            >
+              <option value="">Automatico — più vecchio prima</option>
+              {periods.map((period) => (
+                <option key={period.id} value={period.id}>
+                  {period.label}
+                  {period.status === "CLOSED" ? " (chiuso)" : ""}
+                </option>
+              ))}
+            </Select>
           </Field>
 
           <div className="grid gap-4 sm:grid-cols-2">

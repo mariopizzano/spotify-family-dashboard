@@ -257,6 +257,66 @@ describe("payments and FIFO allocation", () => {
     expect(updatedFeb.paidCents).toBe(0);
   });
 
+  it("pays the selected period first, then falls back to the oldest ones", async () => {
+    const agent = await adminAgent();
+    const { anna } = await seedThreeMembers();
+    const january = await createPeriod(agent, JAN.year, JAN.month);
+    const february = await createPeriod(agent, FEB.year, FEB.month);
+
+    const janCharge = (await getCharges(agent, january.id)).find(
+      (charge) => charge.userId === anna.id,
+    )!;
+    const febCharge = (await getCharges(agent, february.id)).find(
+      (charge) => charge.userId === anna.id,
+    )!;
+
+    // The selected (newer) period is paid first; the 100 cents left over go to
+    // the oldest unpaid quota instead of being left unallocated.
+    const response = await agent.post("/api/payments").send({
+      userId: anna.id,
+      periodId: february.id,
+      amountCents: febCharge.amountCents + 100,
+      paidAt: "2026-02-10",
+      method: "BANK",
+    });
+
+    expect(response.status).toBe(201);
+    expect(response.body.unallocatedCents).toBe(0);
+    const allocated = new Map<string, number>(
+      response.body.payment.allocations.map(
+        (allocation: { chargeId: string; amountCents: number }) => [
+          allocation.chargeId,
+          allocation.amountCents,
+        ],
+      ),
+    );
+    expect(allocated.get(febCharge.id)).toBe(febCharge.amountCents);
+    expect(allocated.get(janCharge.id)).toBe(100);
+
+    const storedFeb = await prisma.charge.findUniqueOrThrow({ where: { id: febCharge.id } });
+    const storedJan = await prisma.charge.findUniqueOrThrow({ where: { id: janCharge.id } });
+    expect(storedFeb.status).toBe("PAID");
+    expect(storedJan.status).toBe("PARTIAL");
+    expect(storedJan.paidCents).toBe(100);
+  });
+
+  it("rejects a period that has no quota for the member", async () => {
+    const agent = await adminAgent();
+    const { anna } = await seedThreeMembers();
+    const january = await createPeriod(agent, JAN.year, JAN.month);
+
+    const response = await agent.post("/api/payments").send({
+      userId: anna.id,
+      periodId: "not-a-period",
+      amountCents: 100,
+      paidAt: "2026-01-10",
+      method: "BANK",
+    });
+
+    expect(response.status).toBe(400);
+    expect(await prisma.payment.count()).toBe(0);
+  });
+
   it("marks a partially paid charge as PARTIAL", async () => {
     const agent = await adminAgent();
     const { bruno } = await seedThreeMembers();

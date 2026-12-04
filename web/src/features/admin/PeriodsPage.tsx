@@ -532,6 +532,7 @@ export function PeriodsPage() {
         onClose={() => setPaymentTarget(null)}
         initialUserId={paymentTarget?.userId}
         initialAmountCents={paymentTarget?.amountCents}
+        initialPeriodId={selectedId ?? undefined}
       />
     </div>
   );

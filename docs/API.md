@@ -439,12 +439,12 @@ Statuses: `PENDING` (nothing paid), `PARTIAL` (some paid), `PAID`, `WAIVED`.
 
 ## Payments
 
-Admin-only. Recording a payment allocates it **FIFO** to the member's oldest unpaid charges.
+Admin-only. Recording a payment allocates it **FIFO** to the member's oldest unpaid charges, unless an explicit `periodId` is given: that quota is paid first and only the leftover goes FIFO.
 
 | Method | Path | Body / query | Success |
 | --- | --- | --- | --- |
 | `GET` | `/payments` | `?userId=&from=&to=&method=&page=&pageSize=` | `200 Paginated<Payment>` |
-| `POST` | `/payments` | `{ userId, amountCents, paidAt, method, reference?, notes? }` | `201 { payment, unallocatedCents }` |
+| `POST` | `/payments` | `{ userId, amountCents, paidAt, method, reference?, notes?, periodId? }` | `201 { payment, unallocatedCents }` |
 | `DELETE` | `/payments/:id` | – | `204` |
 | `GET` | `/payments/export.csv` | same filters as list | `text/csv` |
 
@@ -454,6 +454,7 @@ Details:
 - `from` / `to` are inclusive dates interpreted in the app timezone.
 - `GET` is paginated and sorted by `paidAt` descending.
 - `POST` requires `amountCents > 0`. It allocates to charges with status `PENDING` or `PARTIAL`, `waived = false`, ordered by `dueDate ASC, createdAt ASC`. Any excess over the current debt is returned as `unallocatedCents`; the payment is accepted and the excess is not attached to a charge.
+- `periodId` (optional) selects the quota to pay first. The quota of that period is settled before the FIFO pass; if it is already paid or the amount exceeds it, the rest follows the normal FIFO order. A period without a quota for the member returns `400` and nothing is saved.
 - A successful payment sends a best-effort confirmation email.
 - `DELETE` reverses all allocations and recomputes the affected charges.
 - `export.csv` ignores pagination and returns every matching row.

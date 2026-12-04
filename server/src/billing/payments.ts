@@ -4,7 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { env } from "../env";
 import { requireAdmin } from "../auth/session";
-import { asyncHandler, notFound, parseBody, parseQuery } from "../lib/http";
+import { asyncHandler, badRequest, notFound, parseBody, parseQuery } from "../lib/http";
 import { isoDateSchema, paginationArgs, paginationSchema } from "../lib/schemas";
 import {
   addDaysInZone,
@@ -21,10 +21,12 @@ import { getSettings } from "../settings/service";
 import { recordAudit } from "../lib/audit";
 import {
   allocatePaymentFifo,
+  chargeStatusFor,
   paymentInclude,
   reversePaymentAllocations,
   routeParam,
   toReminderSettings,
+  type AllocationSummary,
 } from "./service";
 import { serializePayment } from "./serialize";
 import { sendPaymentConfirmedEmail } from "../mail/service";
@@ -45,6 +47,8 @@ const createSchema = z.object({
   method: z.enum(PAYMENT_METHODS),
   reference: z.string().trim().max(200).nullable().optional(),
   notes: z.string().trim().max(2000).nullable().optional(),
+  /** When set, this period's quota is paid first, then the rest FIFO. */
+  periodId: z.string().trim().min(1).max(64).optional(),
 });
 
 type PaymentFilters = z.infer<typeof filterSchema>;
@@ -205,12 +209,54 @@ paymentsRouter.post(
           recordedById: req.user?.id ?? null,
         },
       });
-      const allocation = await allocatePaymentFifo(tx, {
+
+      // Optional explicit period: pay that quota first, then fall back to FIFO.
+      const allocations: AllocationSummary[] = [];
+      let remaining = input.amountCents;
+      if (input.periodId) {
+        const charge = await tx.charge.findUnique({
+          where: {
+            periodId_userId: { periodId: input.periodId, userId: input.userId },
+          },
+        });
+        if (!charge) {
+          throw badRequest("Questo membro non ha una quota nel periodo scelto");
+        }
+        const owed = charge.waived
+          ? 0
+          : Math.max(charge.amountCents - charge.paidCents, 0);
+        if (owed > 0) {
+          const amountCents = Math.min(owed, remaining);
+          const paidCents = charge.paidCents + amountCents;
+          await tx.charge.update({
+            where: { id: charge.id },
+            data: {
+              paidCents,
+              status: chargeStatusFor(charge.amountCents, paidCents, false),
+            },
+          });
+          await tx.paymentAllocation.create({
+            data: { paymentId: payment.id, chargeId: charge.id, amountCents },
+          });
+          allocations.push({ chargeId: charge.id, amountCents });
+          remaining -= amountCents;
+        }
+      }
+
+      const fifo =
+        remaining > 0
+          ? await allocatePaymentFifo(tx, {
+              paymentId: payment.id,
+              userId: input.userId,
+              amountCents: remaining,
+            })
+          : { allocations: [], unallocatedCents: 0 };
+
+      return {
         paymentId: payment.id,
-        userId: input.userId,
-        amountCents: input.amountCents,
-      });
-      return { paymentId: payment.id, ...allocation };
+        allocations: [...allocations, ...fifo.allocations],
+        unallocatedCents: fifo.unallocatedCents,
+      };
     });
 
     await recordAudit({
@@ -221,6 +267,7 @@ paymentsRouter.post(
       data: {
         userId: input.userId,
         amountCents: input.amountCents,
+        periodId: input.periodId ?? null,
         allocations: result.allocations,
         unallocatedCents: result.unallocatedCents,
       },
