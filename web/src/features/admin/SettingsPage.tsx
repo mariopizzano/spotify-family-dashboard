@@ -31,7 +31,7 @@ interface SettingsFormState {
   monthlyCost: string;
   billingDay: string;
   dueDay: string;
-  debtLeadDays: string;
+  debtDay: string;
   beforeDays: string;
   afterDays: string;
   iban: string;
@@ -49,7 +49,7 @@ const EMPTY_FORM: SettingsFormState = {
   monthlyCost: "",
   billingDay: "1",
   dueDay: "10",
-  debtLeadDays: "3",
+  debtDay: "7",
   beforeDays: "",
   afterDays: "",
   iban: "",
@@ -68,7 +68,7 @@ function toForm(settings: Settings): SettingsFormState {
     monthlyCost: centsToEuroInput(settings.monthlyCostCents),
     billingDay: String(settings.billingDay),
     dueDay: String(settings.dueDay),
-    debtLeadDays: String(settings.debtLeadDays),
+    debtDay: String(Math.max(settings.dueDay - settings.debtLeadDays, 1)),
     beforeDays: formatDaysList(settings.reminderBeforeDays),
     afterDays: formatDaysList(settings.reminderAfterDays),
     iban: settings.iban ?? "",
@@ -260,10 +260,19 @@ export function SettingsPage() {
     if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 28) {
       nextErrors.dueDay = "Indica un giorno tra 1 e 28.";
     }
-    const debtLeadDays = Number(form.debtLeadDays);
-    if (!Number.isInteger(debtLeadDays) || debtLeadDays < 0 || debtLeadDays > 28) {
-      nextErrors.debtLeadDays = "Indica un numero di giorni tra 0 e 28.";
+    const debtDay = Number(form.debtDay);
+    if (!Number.isInteger(debtDay) || debtDay < 1 || debtDay > 28) {
+      nextErrors.debtDay = "Indica un giorno tra 1 e 28.";
+    } else if (
+      Number.isInteger(dueDay) &&
+      dueDay >= 1 &&
+      dueDay <= 28 &&
+      debtDay > dueDay
+    ) {
+      nextErrors.debtDay = "Il giorno di fatturazione non può essere dopo la scadenza.";
     }
+    // Stored as "days before the due date" so the debt window follows dueDay.
+    const debtLeadDays = dueDay - debtDay;
 
     const beforeDays = parseDaysList(form.beforeDays);
     if (beforeDays === null) {
@@ -391,10 +400,10 @@ export function SettingsPage() {
         >
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
-              label="Giorno di fatturazione"
+              label="Giorno di creazione del mese"
               htmlFor="settings-billing-day"
               error={errors.billingDay}
-              hint="Giorno in cui compare il periodo del mese (1-28). Non determina l'inizio del debito."
+              hint="Giorno in cui compare il periodo del mese (1 = primo del mese). Non determina l'inizio del debito."
             >
               <Input
                 id="settings-billing-day"
@@ -421,18 +430,18 @@ export function SettingsPage() {
               />
             </Field>
             <Field
-              label="Debito da (giorni prima)"
-              htmlFor="settings-debt-lead-days"
-              error={errors.debtLeadDays}
-              hint="Giorni prima della scadenza in cui la quota inizia a contare come debito. Es. 3 → debito dal 15 con scadenza il 18."
+              label="Giorno di fatturazione"
+              htmlFor="settings-debt-day"
+              error={errors.debtDay}
+              hint="Da questo giorno le quote del mese iniziano a contare come debito (deve essere entro la scadenza)."
             >
               <Input
-                id="settings-debt-lead-days"
+                id="settings-debt-day"
                 type="number"
-                min={0}
+                min={1}
                 max={28}
-                value={form.debtLeadDays}
-                onChange={(event) => update("debtLeadDays", event.target.value)}
+                value={form.debtDay}
+                onChange={(event) => update("debtDay", event.target.value)}
               />
             </Field>
             <Field
