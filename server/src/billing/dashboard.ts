@@ -68,7 +68,7 @@ dashboardRouter.get(
         where: { waived: false },
         select: { amountCents: true, paidCents: true },
       }),
-      prisma.user.count({ where: { role: "MEMBER", status: "ACTIVE" } }),
+      prisma.user.count({ where: { status: "ACTIVE" } }),
       prisma.charge.findMany({
         where: {
           waived: false,

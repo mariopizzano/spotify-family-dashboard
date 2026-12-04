@@ -26,7 +26,8 @@ interface ChargeDto {
 beforeEach(resetDatabase);
 
 async function adminAgent() {
-  await seedAdmin();
+  // The admin is a plan member too: keep their join date deterministic and first.
+  await seedAdmin({ joinedAt: new Date("2024-01-01T12:00:00.000Z") });
   const agent = testAgent();
   await login(agent, ADMIN_EMAIL);
   return agent;
@@ -82,14 +83,16 @@ describe("period creation and regeneration", () => {
     expect(dueDate).toBe("2026-01-18");
 
     const charges = await getCharges(agent, period.id);
-    expect(charges).toHaveLength(3);
+    expect(charges).toHaveLength(4);
     expect(charges.reduce((sum, charge) => sum + charge.amountCents, 0)).toBe(2099);
 
+    const admin = await prisma.user.findUniqueOrThrow({ where: { email: ADMIN_EMAIL } });
     const byUser = new Map(charges.map((charge) => [charge.userId, charge]));
-    // Sorted by joinedAt ASC: Anna and Bruno receive the extra cent.
-    expect(byUser.get(anna.id)?.amountCents).toBe(700);
-    expect(byUser.get(bruno.id)?.amountCents).toBe(700);
-    expect(byUser.get(carla.id)?.amountCents).toBe(699);
+    // Sorted by joinedAt ASC: admin (2024), Anna, Bruno get the extra cent.
+    expect(byUser.get(admin.id)?.amountCents).toBe(525);
+    expect(byUser.get(anna.id)?.amountCents).toBe(525);
+    expect(byUser.get(bruno.id)?.amountCents).toBe(525);
+    expect(byUser.get(carla.id)?.amountCents).toBe(524);
     expect(charges.every((charge) => charge.status === "PENDING")).toBe(true);
   });
 
@@ -114,7 +117,7 @@ describe("period creation and regeneration", () => {
       chargeCount: number;
       charges: Array<{ amountCents: number }>;
     };
-    expect(secondBody.chargeCount).toBe(3);
+    expect(secondBody.chargeCount).toBe(4);
     expect(secondBody.charges.reduce((sum, charge) => sum + charge.amountCents, 0)).toBe(
       2099,
     );
@@ -145,20 +148,21 @@ describe("period creation and regeneration", () => {
     expect(regenerate.status).toBe(200);
 
     const charges = await getCharges(agent, period.id);
-    expect(charges).toHaveLength(4);
+    expect(charges).toHaveLength(5);
 
-    // Contract: paid charges are never re-priced, so the new 4-way split applies
-    // only to the three unpaid members (525 + 525 + 524); Anna keeps her 700.
+    // Contract: paid charges are never re-priced, so the new 5-way split applies
+    // only to the unpaid members (420 + 420 + 420 + 419); Anna keeps her 525.
     const byEmail = new Map(charges.map((charge) => [charge.user.email, charge]));
     expect(byEmail.get("anna@example.test")).toMatchObject({
       id: annaCharge.id,
-      amountCents: 700,
+      amountCents: 525,
       status: "PAID",
     });
-    expect(byEmail.get("bruno@example.test")?.amountCents).toBe(525);
-    expect(byEmail.get("carla@example.test")?.amountCents).toBe(525);
-    expect(byEmail.get("dario@example.test")?.amountCents).toBe(524);
-    expect(charges.reduce((sum, charge) => sum + charge.amountCents, 0)).toBe(2274);
+    expect(byEmail.get(ADMIN_EMAIL)?.amountCents).toBe(420);
+    expect(byEmail.get("bruno@example.test")?.amountCents).toBe(420);
+    expect(byEmail.get("carla@example.test")?.amountCents).toBe(420);
+    expect(byEmail.get("dario@example.test")?.amountCents).toBe(419);
+    expect(charges.reduce((sum, charge) => sum + charge.amountCents, 0)).toBe(2204);
   });
 });
 
@@ -226,7 +230,7 @@ describe("payments and FIFO allocation", () => {
     const charge = (await getCharges(agent, period.id)).find(
       (item) => item.userId === carla.id,
     )!;
-    expect(charge.amountCents).toBe(699);
+    expect(charge.amountCents).toBe(524);
 
     const response = await agent.post("/api/payments").send({
       userId: carla.id,
@@ -236,13 +240,13 @@ describe("payments and FIFO allocation", () => {
     });
 
     expect(response.status).toBe(201);
-    expect(response.body.unallocatedCents).toBe(301);
+    expect(response.body.unallocatedCents).toBe(476);
     expect(response.body.payment.allocations).toHaveLength(1);
-    expect(response.body.payment.allocations[0].amountCents).toBe(699);
+    expect(response.body.payment.allocations[0].amountCents).toBe(524);
 
     const stored = await prisma.charge.findUniqueOrThrow({ where: { id: charge.id } });
     expect(stored.status).toBe("PAID");
-    expect(stored.paidCents).toBe(699);
+    expect(stored.paidCents).toBe(524);
   });
 
   it("reverses allocations and statuses when a payment is deleted", async () => {
@@ -290,12 +294,12 @@ describe("payment reports", () => {
     const agent = await adminAgent();
     const { anna } = await seedThreeMembers();
     await createPeriod(agent, JAN.year, JAN.month);
-    const reportId = await submitReport(anna.email, 700);
+    const reportId = await submitReport(anna.email, 525);
 
     const response = await agent.post(`/api/reports/${reportId}/approve`).send({});
 
     expect(response.status).toBe(200);
-    expect(response.body.payment.amountCents).toBe(700);
+    expect(response.body.payment.amountCents).toBe(525);
 
     const report = await prisma.paymentReport.findUniqueOrThrow({ where: { id: reportId } });
     expect(report.status).toBe("APPROVED");
@@ -304,7 +308,7 @@ describe("payment reports", () => {
 
     const charge = await prisma.charge.findFirstOrThrow({ where: { userId: anna.id } });
     expect(charge.status).toBe("PAID");
-    expect(charge.paidCents).toBe(700);
+    expect(charge.paidCents).toBe(525);
 
     const duplicate = await agent.post(`/api/reports/${reportId}/approve`).send({});
     expect(duplicate.status).toBe(409);

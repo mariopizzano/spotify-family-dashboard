@@ -39,9 +39,10 @@ Monthly charge for each active member = equal split of
 the first members sorted by `joinedAt ASC, id ASC`. Use `splitCents()` from
 `server/src/lib/money.ts`.
 
-Only `User.status === "ACTIVE"` members receive charges. `joinedAt` must be
-before the end of the period (members who join later are picked up by
-`POST /api/periods/:id/generate`).
+Only `User.status === "ACTIVE"` accounts receive charges. `ADMIN` accounts are
+family-plan members too: the admin is included in the split and receives a
+charge like every other active account. Members who join later are picked up by
+`POST /api/periods/:id/generate`.
 
 ### Payment allocation
 

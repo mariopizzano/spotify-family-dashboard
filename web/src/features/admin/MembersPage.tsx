@@ -14,6 +14,7 @@ import { useEffect, useState } from "react";
 import { apiDelete, apiGet, apiPatch, apiPost } from "../../api/client";
 import {
   Avatar,
+  Badge,
   Button,
   Card,
   CardBody,
@@ -278,6 +279,11 @@ export function MembersPage() {
                         <span className="min-w-0">
                           <span className="block truncate text-sm font-semibold">
                             {member.name}
+                            {member.role === "ADMIN" ? (
+                              <Badge tone="brand" className="ml-2 align-middle">
+                                Admin
+                              </Badge>
+                            ) : null}
                           </span>
                           <span
                             className="block truncate text-xs"
@@ -318,16 +324,18 @@ export function MembersPage() {
                         >
                           <Pencil className="h-4 w-4" />
                         </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => inviteMutation.mutate(member.id)}
-                          disabled={inviteMutation.isPending}
-                          title="Reinvia invito"
-                          aria-label={`Reinvia invito a ${member.name}`}
-                        >
-                          <Send className="h-4 w-4" />
-                        </Button>
+                        {member.role !== "ADMIN" ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => inviteMutation.mutate(member.id)}
+                            disabled={inviteMutation.isPending}
+                            title="Reinvia invito"
+                            aria-label={`Reinvia invito a ${member.name}`}
+                          >
+                            <Send className="h-4 w-4" />
+                          </Button>
+                        ) : null}
                         <Button
                           variant="ghost"
                           size="sm"
@@ -338,28 +346,30 @@ export function MembersPage() {
                         >
                           <KeyRound className="h-4 w-4" />
                         </Button>
-                        {member.status === "SUSPENDED" ? (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => reactivateMutation.mutate(member.id)}
-                            disabled={reactivateMutation.isPending}
-                            title="Riattiva membro"
-                            aria-label={`Riattiva ${member.name}`}
-                          >
-                            <CheckCircle2 className="h-4 w-4" />
-                          </Button>
-                        ) : (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setSuspendTarget(member)}
-                            title="Sospendi membro"
-                            aria-label={`Sospendi ${member.name}`}
-                          >
-                            <Ban className="h-4 w-4" />
-                          </Button>
-                        )}
+                        {member.role !== "ADMIN" ? (
+                          member.status === "SUSPENDED" ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => reactivateMutation.mutate(member.id)}
+                              disabled={reactivateMutation.isPending}
+                              title="Riattiva membro"
+                              aria-label={`Riattiva ${member.name}`}
+                            >
+                              <CheckCircle2 className="h-4 w-4" />
+                            </Button>
+                          ) : (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setSuspendTarget(member)}
+                              title="Sospendi membro"
+                              aria-label={`Sospendi ${member.name}`}
+                            >
+                              <Ban className="h-4 w-4" />
+                            </Button>
+                          )
+                        ) : null}
                       </div>
                     </td>
                   </tr>

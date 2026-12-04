@@ -67,11 +67,11 @@ export interface MemberFilters {
   status?: UserStatus;
 }
 
-/** Members only: ADMIN accounts are never exposed by these routes. */
+/** Family members (MEMBER and ADMIN): the admin is also part of the plan. */
 export async function listMembers(filters: MemberFilters = {}): Promise<MemberDto[]> {
   const users = await prisma.user.findMany({
     where: {
-      role: "MEMBER",
+      role: { in: ["MEMBER", "ADMIN"] },
       ...(filters.status ? { status: filters.status } : {}),
     },
     include: memberInclude,
@@ -90,10 +90,10 @@ export async function listMembers(filters: MemberFilters = {}): Promise<MemberDt
   return filtered.map(serializeMember);
 }
 
-/** Find a non-admin member by id; null when missing or ADMIN. */
+/** Find a family member by id (MEMBER or ADMIN); null when missing. */
 export function findMember(id: string): Promise<MemberUser | null> {
   return prisma.user.findFirst({
-    where: { id, role: "MEMBER" },
+    where: { id, role: { in: ["MEMBER", "ADMIN"] } },
     include: memberInclude,
   });
 }

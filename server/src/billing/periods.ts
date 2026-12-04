@@ -73,7 +73,7 @@ async function createPeriodWithCharges(year: number, month: number, settings: Se
   const dueDate = zonedDateTime(year, month, settings.dueDay, 12, 0, settings.timezone);
   const endOfMonth = endOfPeriodMonth(year, month, settings.timezone);
   const members = await prisma.user.findMany({
-    where: { role: "MEMBER", status: "ACTIVE", joinedAt: { lte: endOfMonth } },
+    where: { status: "ACTIVE", joinedAt: { lte: endOfMonth } },
     orderBy: [{ joinedAt: "asc" }, { id: "asc" }],
     select: { id: true },
   });
@@ -142,7 +142,7 @@ export async function regeneratePeriod(periodId: string, settings: Settings) {
 
   const endOfMonth = endOfPeriodMonth(period.year, period.month, settings.timezone);
   const members = await prisma.user.findMany({
-    where: { role: "MEMBER", status: "ACTIVE", joinedAt: { lte: endOfMonth } },
+    where: { status: "ACTIVE", joinedAt: { lte: endOfMonth } },
     orderBy: [{ joinedAt: "asc" }, { id: "asc" }],
     select: { id: true },
   });

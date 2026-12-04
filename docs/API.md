@@ -196,6 +196,7 @@ Details:
 
 - `q` is a case-insensitive substring match on **name or email**.
 - `status` filters by `ACTIVE`, `INVITED` or `SUSPENDED`.
+- The list includes the **admin account**, because the admin is part of the family plan and is billed like everyone else. The admin cannot be suspended or invited; these protections are enforced by the API and the UI.
 - New members are created with status `INVITED`, a random unusable password, and an invite email. Accepting the invite sets them `ACTIVE`.
 - `PATCH` accepts `name`, `email`, `spotifyName`, `notes`, `status`, `joinedAt`.
 - `DELETE` is a soft delete: it sets status `SUSPENDED` and deletes all sessions. History is preserved.

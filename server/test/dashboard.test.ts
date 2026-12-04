@@ -9,7 +9,7 @@ const TIMEZONE = "Europe/Rome";
 beforeEach(resetDatabase);
 
 async function adminAgent() {
-  await seedAdmin();
+  await seedAdmin({ joinedAt: new Date("2024-01-01T12:00:00.000Z") });
   const agent = testAgent();
   await login(agent, ADMIN_EMAIL);
   return agent;
@@ -49,7 +49,7 @@ describe("GET /api/dashboard", () => {
 
     const payment = await agent.post("/api/payments").send({
       userId: anna.id,
-      amountCents: 700,
+      amountCents: 525,
       paidAt: now.toISOString(),
       method: "BANK",
     });
@@ -70,40 +70,44 @@ describe("GET /api/dashboard", () => {
     expect(response.status).toBe(200);
     const body = response.body;
 
-    expect(body.totals.activeMembers).toBe(3);
+    expect(body.totals.activeMembers).toBe(4);
     expect(body.totals.expectedThisMonthCents).toBe(2099);
-    expect(body.totals.collectedThisMonthCents).toBe(700);
-    expect(body.totals.outstandingCents).toBe(2099 - 700);
+    expect(body.totals.collectedThisMonthCents).toBe(525);
+    expect(body.totals.outstandingCents).toBe(2099 - 525);
     expect(body.totals.pendingReports).toBe(1);
 
     expect(body.currentPeriod).not.toBeNull();
     expect(body.currentPeriod.id).toBe(periodId);
     expect(body.currentPeriod.year).toBe(year);
     expect(body.currentPeriod.month).toBe(month);
-    expect(body.currentPeriod.chargeCount).toBe(3);
+    expect(body.currentPeriod.chargeCount).toBe(4);
     expect(body.currentPeriod.paidCount).toBe(1);
-    expect(body.currentPeriod.pendingCount).toBe(2);
+    expect(body.currentPeriod.pendingCount).toBe(3);
     expect(body.currentPeriod.expectedCents).toBe(2099);
-    expect(body.currentPeriod.collectedCents).toBe(700);
+    expect(body.currentPeriod.collectedCents).toBe(525);
 
     expect(body.monthly).toHaveLength(12);
     expect(body.monthly[11]).toMatchObject({
       year,
       month,
       expectedCents: 2099,
-      collectedCents: 700,
+      collectedCents: 525,
     });
     expect(body.monthly.slice(0, 11).every((entry: { expectedCents: number }) => entry.expectedCents === 0)).toBe(true);
 
-    expect(body.topDebtors.map((debtor: { name: string; balanceCents: number }) => [
-      debtor.name,
-      debtor.balanceCents,
-    ])).toEqual([
-      ["Bruno", 700],
-      ["Carla", 699],
-    ]);
+    const debtors = body.topDebtors.map(
+      (debtor: { name: string; balanceCents: number }) => [debtor.name, debtor.balanceCents],
+    );
+    expect(debtors).toHaveLength(3);
+    expect(debtors).toEqual(
+      expect.arrayContaining([
+        ["Test Admin", 525],
+        ["Bruno", 525],
+        ["Carla", 524],
+      ]),
+    );
 
-    expect(body.upcoming).toHaveLength(2);
+    expect(body.upcoming).toHaveLength(3);
     expect(body.recentPayments).toHaveLength(1);
     expect(body.recentPayments[0].userId).toBe(anna.id);
   });
@@ -118,7 +122,7 @@ describe("GET /api/dashboard", () => {
       collectedThisMonthCents: 0,
       expectedThisMonthCents: 0,
       outstandingCents: 0,
-      activeMembers: 0,
+      activeMembers: 1,
       pendingReports: 0,
     });
     expect(response.body.currentPeriod).toBeNull();

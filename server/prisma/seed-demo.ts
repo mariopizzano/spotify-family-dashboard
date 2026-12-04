@@ -86,6 +86,9 @@ async function main(): Promise<void> {
     );
   }
 
+  // The admin is part of the family plan too, so include their share.
+  members.push(admin);
+
   const now = new Date();
   const months: Array<{ year: number; month: number }> = [];
   for (let offset = 4; offset >= 0; offset -= 1) {

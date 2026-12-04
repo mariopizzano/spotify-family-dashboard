@@ -10,8 +10,8 @@ A self-hosted web dashboard for running a shared **Spotify Premium Family** plan
 
 ## Features
 
-- **Members** — `ADMIN` and `MEMBER` accounts created by an admin, or by optional self-registration when the admin opens it from Settings. Suspension revokes sessions immediately; every member has a live balance.
-- **Equal split of a configurable monthly plan cost** — the plan price is stored in euro cents and split equally. The remainder (at most one cent per member) goes to the earliest members by join date.
+- **Members** — `ADMIN` and `MEMBER` accounts created by an admin, or by optional self-registration when the admin opens it from Settings. The admin is part of the family plan and receives a share too. Suspension revokes sessions immediately; every member has a live balance.
+- **Equal split of a configurable monthly plan cost** — the plan price is stored in euro cents and split equally across **every active account, admin included**. The remainder (at most one cent per account) goes to the earliest members by join date.
 - **Monthly periods and charges** — create a period for a year/month, generate one charge per active member, adjust the due date, regenerate safely when membership changes, and close a period when it is done.
 - **FIFO payment allocation** — every payment is applied to the member's oldest unpaid charges first. Any excess over the current debt is reported as `unallocatedCents` and is not attached to a charge.
 - **Partial payments** — charges move through `PENDING` → `PARTIAL` → `PAID`; waiving a charge is supported.

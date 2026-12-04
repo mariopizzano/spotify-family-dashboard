@@ -6,7 +6,7 @@ import { prisma } from "../db";
 import { recordAudit } from "../lib/audit";
 import { USER_STATUSES } from "../lib/constants";
 import { hashPassword, randomPassword } from "../lib/crypto";
-import { asyncHandler, conflict, notFound, parseBody, parseQuery } from "../lib/http";
+import { asyncHandler, badRequest, conflict, notFound, parseBody, parseQuery } from "../lib/http";
 import { emailSchema, idSchema, isoDateSchema, nameSchema } from "../lib/schemas";
 import {
   findMember,
@@ -130,6 +130,14 @@ membersRouter.patch(
 
     const input = parseBody(updateSchema, req.body);
 
+    if (
+      existing.role === "ADMIN" &&
+      input.status !== undefined &&
+      input.status !== "ACTIVE"
+    ) {
+      throw badRequest("L'amministratore deve restare attivo");
+    }
+
     let updated: User;
     try {
       updated = await prisma.user.update({
@@ -172,6 +180,10 @@ membersRouter.delete(
       throw notFound("Membro non trovato");
     }
 
+    if (existing.role === "ADMIN") {
+      throw badRequest("L'amministratore non può essere sospeso");
+    }
+
     // Soft delete: keep history, revoke access.
     await prisma.user.update({
       where: { id: existing.id },
@@ -197,6 +209,10 @@ membersRouter.post(
     const member = await findMember(id);
     if (!member) {
       throw notFound("Membro non trovato");
+    }
+
+    if (member.role === "ADMIN") {
+      throw badRequest("L'amministratore non riceve inviti");
     }
 
     const sent = await sendMemberInvite(member);
