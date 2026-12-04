@@ -186,7 +186,7 @@ export function RemindersPage() {
             disabled={allChargeIds.length === 0 || sendMutation.isPending}
           >
             <Send className="h-4 w-4" />
-            Invia a tutti i morosi
+            Invia a tutti i membri
           </Button>
           <Button
             onClick={() => sendMutation.mutate([...selected])}

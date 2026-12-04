@@ -123,13 +123,15 @@ describe("period creation and regeneration", () => {
     );
   });
 
-  it("regeneration adds newly active members without touching paid charges", async () => {
+  it("reprices every charge when a member joins, paid ones included", async () => {
     const agent = await adminAgent();
     const { anna } = await seedThreeMembers();
     const period = await createPeriod(agent, JAN.year, JAN.month);
     const janCharges = await getCharges(agent, period.id);
     const annaCharge = janCharges.find((charge) => charge.userId === anna.id)!;
+    expect(annaCharge.amountCents).toBe(525);
 
+    // Anna pays more than her quota: 525 allocated, 175 unallocated.
     const payment = await agent.post("/api/payments").send({
       userId: anna.id,
       amountCents: 700,
@@ -137,6 +139,7 @@ describe("period creation and regeneration", () => {
       method: "BANK",
     });
     expect(payment.status).toBe(201);
+    expect(payment.body.unallocatedCents).toBe(175);
 
     await seedMember({
       email: "dario@example.test",
@@ -150,19 +153,73 @@ describe("period creation and regeneration", () => {
     const charges = await getCharges(agent, period.id);
     expect(charges).toHaveLength(5);
 
-    // Contract: paid charges are never re-priced, so the new 5-way split applies
-    // only to the unpaid members (420 + 420 + 420 + 419); Anna keeps her 525.
+    // Every membership change re-splits the whole period: Anna's paid charge
+    // drops to the new quota instead of staying frozen at 525.
     const byEmail = new Map(charges.map((charge) => [charge.user.email, charge]));
     expect(byEmail.get("anna@example.test")).toMatchObject({
       id: annaCharge.id,
-      amountCents: 525,
+      amountCents: 420,
+      paidCents: 420,
       status: "PAID",
     });
     expect(byEmail.get(ADMIN_EMAIL)?.amountCents).toBe(420);
     expect(byEmail.get("bruno@example.test")?.amountCents).toBe(420);
     expect(byEmail.get("carla@example.test")?.amountCents).toBe(420);
     expect(byEmail.get("dario@example.test")?.amountCents).toBe(419);
-    expect(charges.reduce((sum, charge) => sum + charge.amountCents, 0)).toBe(2204);
+    expect(charges.reduce((sum, charge) => sum + charge.amountCents, 0)).toBe(2099);
+
+    // No credit is left behind: the payment shrinks with its allocation.
+    const storedPayment = await prisma.payment.findUniqueOrThrow({
+      where: { id: payment.body.payment.id },
+      include: { allocations: true },
+    });
+    expect(storedPayment.amountCents).toBe(595);
+    expect(storedPayment.allocations).toHaveLength(1);
+    expect(storedPayment.allocations[0]?.amountCents).toBe(420);
+  });
+
+  it("re-splits the current open period when a member leaves and comes back", async () => {
+    const agent = await adminAgent();
+    const { carla } = await seedThreeMembers();
+    const now = new Date();
+    const year = Number(formatInTimeZone(now, "Europe/Rome", "yyyy"));
+    const month = Number(formatInTimeZone(now, "Europe/Rome", "MM"));
+
+    const created = await agent.post("/api/periods").send({ year, month });
+    let period = created.body.period as { id: string };
+    if (created.status === 409) {
+      const list = await agent.get("/api/periods");
+      period = list.body.periods.find(
+        (row: { year: number; month: number }) => row.year === year && row.month === month,
+      );
+    }
+    expect(period?.id).toBeTruthy();
+
+    let charges = await getCharges(agent, period.id);
+    expect(charges).toHaveLength(4);
+    expect(charges.reduce((sum, charge) => sum + charge.amountCents, 0)).toBe(2099);
+
+    // Suspension is a membership change: the split drops to three people.
+    const suspended = await agent.delete(`/api/members/${carla.id}`);
+    expect(suspended.status).toBe(204);
+
+    charges = await getCharges(agent, period.id);
+    expect(charges).toHaveLength(3);
+    expect(charges.some((charge) => charge.userId === carla.id)).toBe(false);
+    expect(charges.map((charge) => charge.amountCents).sort((a, b) => b - a)).toEqual([
+      700, 700, 699,
+    ]);
+    expect(charges.reduce((sum, charge) => sum + charge.amountCents, 0)).toBe(2099);
+
+    // Reactivation adds the quota back and re-splits again.
+    const reactivated = await agent
+      .patch(`/api/members/${carla.id}`)
+      .send({ status: "ACTIVE" });
+    expect(reactivated.status).toBe(200);
+
+    charges = await getCharges(agent, period.id);
+    expect(charges).toHaveLength(4);
+    expect(charges.reduce((sum, charge) => sum + charge.amountCents, 0)).toBe(2099);
   });
 });
 

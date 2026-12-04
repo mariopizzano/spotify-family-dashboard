@@ -2,6 +2,7 @@ import { Prisma, type User } from "@prisma/client";
 import { Router } from "express";
 import { z } from "zod";
 import { requireAdmin, requireAuth } from "../auth/session";
+import { refreshOpenPeriod } from "../billing/periods";
 import { prisma } from "../db";
 import { recordAudit } from "../lib/audit";
 import { USER_STATUSES } from "../lib/constants";
@@ -159,6 +160,15 @@ membersRouter.patch(
       await prisma.session.deleteMany({ where: { userId: updated.id } });
     }
 
+    // Status or join date changes alter the split: re-price the open period.
+    if (input.status !== undefined || input.joinedAt !== undefined) {
+      try {
+        await refreshOpenPeriod();
+      } catch (error) {
+        console.error("[members] unable to re-split the current period", error);
+      }
+    }
+
     const member = await findMember(updated.id);
     await recordAudit({
       actorId: req.user?.id ?? null,
@@ -190,6 +200,12 @@ membersRouter.delete(
       data: { status: "SUSPENDED" },
     });
     await prisma.session.deleteMany({ where: { userId: existing.id } });
+
+    try {
+      await refreshOpenPeriod();
+    } catch (error) {
+      console.error("[members] unable to re-split the current period", error);
+    }
 
     await recordAudit({
       actorId: req.user?.id ?? null,

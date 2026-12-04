@@ -41,8 +41,18 @@ the first members sorted by `joinedAt ASC, id ASC`. Use `splitCents()` from
 
 Only `User.status === "ACTIVE"` accounts receive charges. `ADMIN` accounts are
 family-plan members too: the admin is included in the split and receives a
-charge like every other active account. Members who join later are picked up by
-`POST /api/periods/:id/generate`.
+charge like every other active account.
+
+A plan is rarely full from day one, so the split follows the members that are in
+it **right now**: registration, invite acceptance, suspension, reactivation and
+join-date changes automatically re-split the current `OPEN` period through
+`regeneratePeriod()`. Re-splitting re-prices **every** charge, including already
+paid ones, so the quotas always add up to the plan cost. When a paid quota
+shrinks, the covering payment is reduced by the same amount as well: the
+difference is never kept as credit. A charge for a member who left is deleted
+when unpaid, or waived (kept as history, excluded from totals) when paid.
+
+`POST /api/periods/:id/generate` applies the same logic on demand.
 
 ### Payment allocation
 

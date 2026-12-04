@@ -123,6 +123,16 @@ dashboardRouter.get(
       };
     });
 
+    // "Previsto" is the sum of the actual quotas, i.e. the per-person share
+    // times the members currently in the plan. It follows every membership
+    // change (a regeneration re-prices the whole period).
+    const expectedThisMonthCents = currentPeriodRow
+      ? currentPeriodRow.charges.reduce(
+          (total, charge) => (charge.waived ? total : total + charge.amountCents),
+          0,
+        )
+      : 0;
+
     const outstandingCents = outstandingCharges.reduce(
       (total, charge) => total + Math.max(charge.amountCents - charge.paidCents, 0),
       0,
@@ -146,7 +156,7 @@ dashboardRouter.get(
     res.json({
       totals: {
         collectedThisMonthCents: collectedThisMonth._sum.amountCents ?? 0,
-        expectedThisMonthCents: currentPeriodRow?.totalCostCents ?? 0,
+        expectedThisMonthCents,
         outstandingCents,
         activeMembers,
         overdueMembers: overdueRows.length,

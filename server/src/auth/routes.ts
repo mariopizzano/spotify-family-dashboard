@@ -1,7 +1,6 @@
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
-import { formatInTimeZone } from "date-fns-tz";
 import { prisma } from "../db";
 import { env } from "../env";
 import { recordAudit } from "../lib/audit";
@@ -18,7 +17,7 @@ import { emailSchema, nameSchema, passwordSchema } from "../lib/schemas";
 import { hashPassword } from "../lib/crypto";
 import { sendPasswordResetEmail } from "../mail/service";
 import { getSettings } from "../settings/service";
-import { regeneratePeriod } from "../billing/periods";
+import { refreshOpenPeriod } from "../billing/periods";
 import { createSession, destroySession, requireAuth } from "./session";
 import { findUserByEmail, setUserPassword, verifyUserPassword } from "./service";
 import { consumeAuthToken, issuePasswordResetToken, peekAuthToken } from "./tokens";
@@ -182,20 +181,12 @@ authRouter.post(
       entityId: user.id,
     });
 
-    // Best effort: add the new member to the current open period so they see
-    // their quota immediately instead of waiting for a manual regeneration.
+    // Best effort: re-split the current open period so everybody's quota is
+    // recalculated immediately instead of waiting for a manual regeneration.
     try {
-      const now = new Date();
-      const year = Number(formatInTimeZone(now, settings.timezone, "yyyy"));
-      const month = Number(formatInTimeZone(now, settings.timezone, "MM"));
-      const period = await prisma.billingPeriod.findUnique({
-        where: { year_month: { year, month } },
-      });
-      if (period?.status === "OPEN") {
-        await regeneratePeriod(period.id, settings);
-      }
+      await refreshOpenPeriod(settings);
     } catch (error) {
-      console.error("[auth] unable to add the new member to the current period", error);
+      console.error("[auth] unable to re-split the current period", error);
     }
 
     res.status(201).json({ user: toPublicUser(user) });
@@ -309,6 +300,13 @@ authRouter.post(
       entity: "User",
       entityId: user.id,
     });
+
+    // Becoming ACTIVE changes the split, so re-price the current period.
+    try {
+      await refreshOpenPeriod();
+    } catch (error) {
+      console.error("[auth] unable to re-split the current period", error);
+    }
 
     res.json({ user: toPublicUser(user) });
   }),

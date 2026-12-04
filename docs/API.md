@@ -360,7 +360,7 @@ Details:
 - Charges are split equally across `ACTIVE` members whose `joinedAt` is not after the end of the period month. The remainder (at most one cent per member) goes to the earliest members by `joinedAt ASC, id ASC`.
 - The default due date is `dueDay` of the period month at 12:00 local time, clamped to the last day of the month.
 - `PATCH` accepts an optional `notes` string and an ISO `dueDate`.
-- `generate` is safe to re-run: it adds missing members, updates amounts only for charges with `paidCents = 0` and `waived = false`, and never deletes charges with payments.
+- `generate` is safe to re-run: it adds missing members, re-prices **every** charge of the period (paid ones included) so the quotas keep adding up to the plan cost, and adjusts the covering payments when a paid quota shrinks (no credit is left behind). Unpaid charges of members who left are deleted; paid ones are waived. The same re-split runs automatically on the current open period after every membership change (registration, invite acceptance, suspension, reactivation, join-date edit).
 - `close` sets status `CLOSED`. It does not block later edits.
 - `DELETE` returns `409` when any payment allocation exists for a charge in the period. Otherwise charges are removed by cascade.
 - `GET /periods` returns newest first.
