@@ -295,6 +295,7 @@ Content-Type: application/json
 | `currency` | string | exactly 3 characters |
 | `billingDay` | integer | 1–28 |
 | `dueDay` | integer | 1–28 |
+| `debtLeadDays` | integer | 0–28; days before `dueDay` when a quota starts counting as debt |
 | `reminderBeforeDays` | integer[] | values 0–90, max 10 entries |
 | `reminderAfterDays` | integer[] | values 0–90, max 10 entries |
 | `emailFrom` | string (email) | must be a verified sender at the provider |
@@ -321,6 +322,7 @@ Content-Type: application/json
     "currency": "EUR",
     "billingDay": 1,
     "dueDay": 18,
+    "debtLeadDays": 3,
     "reminderBeforeDays": [3],
     "reminderAfterDays": [3, 7],
     "emailFrom": "spotify@example.com",

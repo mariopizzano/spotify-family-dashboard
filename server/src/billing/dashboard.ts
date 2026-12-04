@@ -10,6 +10,7 @@ import {
 import { formatInTimeZone } from "date-fns-tz";
 import { getSettings } from "../settings/service";
 import { paymentInclude } from "./service";
+import { debtDueDateCutoff } from "./debt";
 import { serializeCharge, serializePayment, serializePeriod } from "./serialize";
 
 interface MonthKey {
@@ -40,6 +41,9 @@ dashboardRouter.get(
     const monthStart = startOfMonthInZone(now, timezone);
     const monthEnd = endOfMonthInZone(now, timezone);
     const months = lastTwelveMonths(currentYear, currentMonth);
+    // Quotas are visible from the beginning of the month, but they only count
+    // as debt from `debtLeadDays` before the due date (e.g. the 15th).
+    const debtCutoff = debtDueDateCutoff(now, settings.debtLeadDays, timezone);
 
     const [
       periods,
@@ -65,7 +69,7 @@ dashboardRouter.get(
         where: { paidAt: { gte: monthStart, lte: monthEnd } },
       }),
       prisma.charge.findMany({
-        where: { waived: false },
+        where: { waived: false, dueDate: { lt: debtCutoff } },
         select: { amountCents: true, paidCents: true },
       }),
       prisma.user.count({ where: { status: "ACTIVE" } }),
@@ -95,7 +99,7 @@ dashboardRouter.get(
       }),
       prisma.charge.groupBy({
         by: ["userId"],
-        where: { waived: false },
+        where: { waived: false, dueDate: { lt: debtCutoff } },
         _sum: { amountCents: true, paidCents: true },
       }),
     ]);

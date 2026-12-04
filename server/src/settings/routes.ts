@@ -12,6 +12,7 @@ const updateSchema = z.object({
   currency: z.string().trim().min(3).max(3).optional(),
   billingDay: z.number().int().min(1).max(28).optional(),
   dueDay: z.number().int().min(1).max(28).optional(),
+  debtLeadDays: z.number().int().min(0).max(28).optional(),
   reminderBeforeDays: daysArray.optional(),
   reminderAfterDays: daysArray.optional(),
   emailFrom: z.string().trim().email().max(200).optional(),

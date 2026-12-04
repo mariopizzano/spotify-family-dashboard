@@ -78,8 +78,16 @@ Deleting a payment must reverse its allocations and recompute the same fields.
 
 ### Balance
 
-`balanceCents = sum(non-waived charge.amountCents) - sum(charge.paidCents)`.
-Positive means the member owes money.
+`balanceCents` is the amount due **now**: it sums
+`charge.amountCents - charge.paidCents` for non-waived charges whose due date is
+inside the debt window, i.e. from `settings.debtLeadDays` days before `dueDate`
+onwards. Quotas are created on `settings.billingDay` and stay visible for the
+whole month, but they do not count as debt before that window, so an early
+payment can be recorded against a future quota without making the member look
+like a debtor. Positive means the member owes money.
+
+`chargedCents`, `paidCents` and `openCharges` in the member DTO remain lifetime
+totals, independent of the debt window.
 
 ### Reminders
 
@@ -87,6 +95,8 @@ The scheduler runs daily at 08:00 `Europe/Rome`:
 
 - Ensure the current month period exists when the local day is `>=
   settings.billingDay`.
+- A quota counts as debt from `dueDate - settings.debtLeadDays` days (default
+  `3`: with a due date on the 18th it starts on the 15th).
 - For each unpaid charge, compute the reminder kind:
   - `before` when today is `dueDate - N` days for any `N` in
     `settings.reminderBeforeDays`

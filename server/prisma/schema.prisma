@@ -70,6 +70,8 @@ model Settings {
   currency            String   @default("EUR")
   billingDay          Int      @default(1)
   dueDay              Int      @default(18)
+  // Days before dueDay after which an unpaid charge starts counting as debt.
+  debtLeadDays        Int      @default(3)
   reminderBeforeDays  String   @default("3")
   reminderAfterDays   String   @default("3,7")
   emailFrom           String   @default("spotify@example.com")

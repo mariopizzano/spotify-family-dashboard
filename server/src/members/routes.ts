@@ -16,6 +16,7 @@ import {
   sendMemberInvite,
   sendMemberPasswordReset,
   serializeMember,
+  serializeMemberWithCurrentDebt,
 } from "./service";
 
 const listQuerySchema = z.object({
@@ -177,7 +178,9 @@ membersRouter.patch(
       entityId: updated.id,
     });
 
-    res.json({ member: member ? serializeMember(member) : memberFromUser(updated) });
+    res.json({
+      member: member ? await serializeMemberWithCurrentDebt(member) : memberFromUser(updated),
+    });
   }),
 );
 

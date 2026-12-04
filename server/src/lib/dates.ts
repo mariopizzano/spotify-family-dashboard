@@ -1,4 +1,4 @@
-import { addDays, format } from "date-fns";
+import { addDays } from "date-fns";
 import { it } from "date-fns/locale";
 import { formatInTimeZone, fromZonedTime, toZonedTime } from "date-fns-tz";
 
@@ -78,8 +78,11 @@ export function startOfLocalDay(date: Date, timezone = DEFAULT_TIMEZONE): Date {
 
 export function addDaysInZone(date: Date, days: number, timezone = DEFAULT_TIMEZONE): Date {
   const key = formatInTimeZone(date, timezone, "yyyy-MM-dd'T'HH:mm:ss");
+  // Shift the wall-clock components as if they were UTC, then read them back
+  // with `toISOString`. Formatting with `format()` would use the *system*
+  // timezone and silently move the result by the local UTC offset.
   const shifted = addDays(new Date(`${key}Z`), days);
-  return fromZonedTime(format(shifted, "yyyy-MM-dd'T'HH:mm:ss"), timezone);
+  return fromZonedTime(shifted.toISOString().slice(0, 19), timezone);
 }
 
 export function startOfMonthInZone(date: Date, timezone = DEFAULT_TIMEZONE): Date {

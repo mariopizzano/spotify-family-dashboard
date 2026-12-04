@@ -6,6 +6,8 @@ import { toPublicUser } from "../auth/types";
 import { issueInviteToken, issuePasswordResetToken } from "../auth/tokens";
 import { sendInviteEmail, sendPasswordResetEmail } from "../mail/service";
 import type { UserStatus } from "../lib/constants";
+import { debtDueDateCutoff } from "../billing/debt";
+import { getSettings } from "../settings/service";
 
 export interface MemberDto extends PublicUser {
   balanceCents: number;
@@ -22,13 +24,20 @@ type MemberUser = User & {
     paidCents: number;
     waived: boolean;
     status: string;
+    dueDate: Date;
   }>;
   payments: Array<{ paidAt: Date }>;
 };
 
 const memberInclude = {
   charges: {
-    select: { amountCents: true, paidCents: true, waived: true, status: true },
+    select: {
+      amountCents: true,
+      paidCents: true,
+      waived: true,
+      status: true,
+      dueDate: true,
+    },
   },
   payments: {
     select: { paidAt: true },
@@ -37,10 +46,13 @@ const memberInclude = {
   },
 };
 
-export function serializeMember(user: MemberUser): MemberDto {
+export function serializeMember(user: MemberUser, debtCutoff?: Date): MemberDto {
   let chargedCents = 0;
   let paidCents = 0;
   let openCharges = 0;
+  // "Saldo" is the amount that is actually due now: quotas of the current month
+  // exist from day 1 but only count as debt from `debtLeadDays` before dueDate.
+  let balanceCents = 0;
 
   for (const charge of user.charges) {
     if (!charge.waived) {
@@ -50,16 +62,31 @@ export function serializeMember(user: MemberUser): MemberDto {
     if (charge.status === "PENDING" || charge.status === "PARTIAL") {
       openCharges += 1;
     }
+    if (
+      !charge.waived &&
+      (!debtCutoff || charge.dueDate.getTime() < debtCutoff.getTime())
+    ) {
+      balanceCents += charge.amountCents - charge.paidCents;
+    }
   }
 
   return {
     ...toPublicUser(user),
-    balanceCents: chargedCents - paidCents,
+    balanceCents,
     chargedCents,
     paidCents,
     openCharges,
     lastPaymentAt: user.payments[0]?.paidAt.toISOString() ?? null,
   };
+}
+
+/** Serialize a member using the debt cutoff currently configured in settings. */
+export async function serializeMemberWithCurrentDebt(
+  user: MemberUser,
+): Promise<MemberDto> {
+  const settings = await getSettings();
+  const cutoff = debtDueDateCutoff(new Date(), settings.debtLeadDays, settings.timezone);
+  return serializeMember(user, cutoff);
 }
 
 export interface MemberFilters {
@@ -69,6 +96,8 @@ export interface MemberFilters {
 
 /** Family members (MEMBER and ADMIN): the admin is also part of the plan. */
 export async function listMembers(filters: MemberFilters = {}): Promise<MemberDto[]> {
+  const settings = await getSettings();
+  const debtCutoff = debtDueDateCutoff(new Date(), settings.debtLeadDays, settings.timezone);
   const users = await prisma.user.findMany({
     where: {
       role: { in: ["MEMBER", "ADMIN"] },
@@ -87,7 +116,7 @@ export async function listMembers(filters: MemberFilters = {}): Promise<MemberDt
       )
     : users;
 
-  return filtered.map(serializeMember);
+  return filtered.map((user) => serializeMember(user, debtCutoff));
 }
 
 /** Find a family member by id (MEMBER or ADMIN); null when missing. */
@@ -103,6 +132,9 @@ export async function getMemberDetail(id: string) {
   if (!user) {
     return null;
   }
+
+  const settings = await getSettings();
+  const debtCutoff = debtDueDateCutoff(new Date(), settings.debtLeadDays, settings.timezone);
 
   const [charges, payments, reports] = await Promise.all([
     prisma.charge.findMany({
@@ -130,7 +162,7 @@ export async function getMemberDetail(id: string) {
   ]);
 
   return {
-    member: serializeMember(user),
+    member: serializeMember(user, debtCutoff),
     charges,
     payments,
     reports,

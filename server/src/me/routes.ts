@@ -19,6 +19,7 @@ import {
   outstandingFromCharges,
   paymentInclude,
 } from "../billing/service";
+import { debtDueDateCutoff } from "../billing/debt";
 import {
   paymentInfoFromSettings,
   serializeCharge,
@@ -76,6 +77,16 @@ meRouter.get(
       throw notFound("Utente non trovato");
     }
 
+    // Quotas are visible from day 1 but count as debt only from `debtLeadDays`
+    // before the due date, so an early payment does not make the member "owed".
+    const debtCutoff = debtDueDateCutoff(
+      new Date(),
+      settings.debtLeadDays,
+      settings.timezone,
+    );
+    const debtCharges = charges.filter(
+      (charge) => charge.dueDate.getTime() < debtCutoff.getTime(),
+    );
     const activeCharges = charges.filter((charge) => !charge.waived);
     const totalChargedCents = activeCharges.reduce(
       (total, charge) => total + charge.amountCents,
@@ -94,8 +105,8 @@ meRouter.get(
 
     res.json({
       user: serializeUser(user),
-      balanceCents: balanceFromCharges(charges),
-      outstandingCents: outstandingFromCharges(charges),
+      balanceCents: balanceFromCharges(debtCharges),
+      outstandingCents: outstandingFromCharges(debtCharges),
       totalChargedCents,
       totalPaidCents,
       nextDueDate: nextDue ? nextDue.dueDate.toISOString() : null,

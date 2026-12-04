@@ -40,6 +40,7 @@ export interface Settings {
   currency: string;
   billingDay: number;
   dueDay: number;
+  debtLeadDays: number;
   reminderBeforeDays: number[];
   reminderAfterDays: number[];
   emailFrom: string;

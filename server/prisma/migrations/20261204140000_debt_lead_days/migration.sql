@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "Settings" ADD COLUMN "debtLeadDays" INTEGER NOT NULL DEFAULT 3;

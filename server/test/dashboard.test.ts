@@ -43,6 +43,13 @@ describe("GET /api/dashboard", () => {
     const year = Number(formatInTimeZone(now, TIMEZONE, "yyyy"));
     const month = Number(formatInTimeZone(now, TIMEZONE, "MM"));
 
+    // Make the current month count as debt regardless of today's date: with a
+    // 28-day lead the window always starts before the current due date.
+    const settingsResponse = await agent
+      .put("/api/settings")
+      .send({ debtLeadDays: 28 });
+    expect(settingsResponse.status).toBe(200);
+
     const periodResponse = await agent.post("/api/periods").send({ year, month });
     expect(periodResponse.status).toBe(201);
     const periodId = periodResponse.body.period.id as string;

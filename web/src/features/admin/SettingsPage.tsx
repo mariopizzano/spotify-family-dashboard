@@ -31,6 +31,7 @@ interface SettingsFormState {
   monthlyCost: string;
   billingDay: string;
   dueDay: string;
+  debtLeadDays: string;
   beforeDays: string;
   afterDays: string;
   iban: string;
@@ -48,6 +49,7 @@ const EMPTY_FORM: SettingsFormState = {
   monthlyCost: "",
   billingDay: "1",
   dueDay: "10",
+  debtLeadDays: "3",
   beforeDays: "",
   afterDays: "",
   iban: "",
@@ -66,6 +68,7 @@ function toForm(settings: Settings): SettingsFormState {
     monthlyCost: centsToEuroInput(settings.monthlyCostCents),
     billingDay: String(settings.billingDay),
     dueDay: String(settings.dueDay),
+    debtLeadDays: String(settings.debtLeadDays),
     beforeDays: formatDaysList(settings.reminderBeforeDays),
     afterDays: formatDaysList(settings.reminderAfterDays),
     iban: settings.iban ?? "",
@@ -257,6 +260,10 @@ export function SettingsPage() {
     if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 28) {
       nextErrors.dueDay = "Indica un giorno tra 1 e 28.";
     }
+    const debtLeadDays = Number(form.debtLeadDays);
+    if (!Number.isInteger(debtLeadDays) || debtLeadDays < 0 || debtLeadDays > 28) {
+      nextErrors.debtLeadDays = "Indica un numero di giorni tra 0 e 28.";
+    }
 
     const beforeDays = parseDaysList(form.beforeDays);
     if (beforeDays === null) {
@@ -285,6 +292,7 @@ export function SettingsPage() {
       monthlyCostCents,
       billingDay,
       dueDay,
+      debtLeadDays,
       reminderBeforeDays: beforeDays,
       reminderAfterDays: afterDays,
       iban: form.iban.trim() || null,
@@ -386,7 +394,7 @@ export function SettingsPage() {
               label="Giorno di fatturazione"
               htmlFor="settings-billing-day"
               error={errors.billingDay}
-              hint="Da questo giorno viene creato il periodo del mese (1–28)."
+              hint="Giorno in cui compare il periodo del mese (1-28). Non determina l'inizio del debito."
             >
               <Input
                 id="settings-billing-day"
@@ -410,6 +418,21 @@ export function SettingsPage() {
                 max={28}
                 value={form.dueDay}
                 onChange={(event) => update("dueDay", event.target.value)}
+              />
+            </Field>
+            <Field
+              label="Debito da (giorni prima)"
+              htmlFor="settings-debt-lead-days"
+              error={errors.debtLeadDays}
+              hint="Giorni prima della scadenza in cui la quota inizia a contare come debito. Es. 3 → debito dal 15 con scadenza il 18."
+            >
+              <Input
+                id="settings-debt-lead-days"
+                type="number"
+                min={0}
+                max={28}
+                value={form.debtLeadDays}
+                onChange={(event) => update("debtLeadDays", event.target.value)}
               />
             </Field>
             <Field

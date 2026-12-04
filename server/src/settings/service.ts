@@ -9,6 +9,7 @@ export interface SettingsDto {
   currency: string;
   billingDay: number;
   dueDay: number;
+  debtLeadDays: number;
   reminderBeforeDays: number[];
   reminderAfterDays: number[];
   emailFrom: string;
@@ -39,6 +40,7 @@ export function serializeSettings(settings: Settings): SettingsDto {
     currency: settings.currency,
     billingDay: settings.billingDay,
     dueDay: settings.dueDay,
+    debtLeadDays: settings.debtLeadDays,
     reminderBeforeDays: parseDays(settings.reminderBeforeDays),
     reminderAfterDays: parseDays(settings.reminderAfterDays),
     emailFrom: settings.emailFrom,
@@ -64,6 +66,7 @@ export async function getSettings(): Promise<Settings> {
       monthlyCostCents: 2099,
       billingDay: 1,
       dueDay: 18,
+      debtLeadDays: 3,
       emailFrom: env.MAIL_FROM,
       emailReplyTo: env.MAIL_REPLY_TO ?? null,
       iban: env.PAYMENT_IBAN ?? null,
@@ -78,6 +81,7 @@ export interface SettingsUpdate {
   currency?: string;
   billingDay?: number;
   dueDay?: number;
+  debtLeadDays?: number;
   reminderBeforeDays?: number[];
   reminderAfterDays?: number[];
   emailFrom?: string;
@@ -104,6 +108,7 @@ export async function updateSettings(input: SettingsUpdate): Promise<Settings> {
       ...(input.currency !== undefined ? { currency: input.currency } : {}),
       ...(input.billingDay !== undefined ? { billingDay: input.billingDay } : {}),
       ...(input.dueDay !== undefined ? { dueDay: input.dueDay } : {}),
+      ...(input.debtLeadDays !== undefined ? { debtLeadDays: input.debtLeadDays } : {}),
       ...(input.reminderBeforeDays !== undefined
         ? { reminderBeforeDays: input.reminderBeforeDays.join(",") }
         : {}),
