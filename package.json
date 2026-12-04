@@ -1,0 +1,33 @@
+{
+  "name": "spotify-family-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Self-hosted dashboard to split and track a Spotify Family subscription: members, monthly charges, payments, balances and email reminders.",
+  "license": "MIT",
+  "author": "Mario Pizzano",
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,web -c green,cyan \"npm:dev:server\" \"npm:dev:web\"",
+    "dev:server": "npm --workspace server run dev",
+    "dev:web": "npm --workspace web run dev",
+    "build": "npm --workspace web run build && npm --workspace server run build",
+    "start": "npm --workspace server run start",
+    "test": "npm --workspace server run test",
+    "test:e2e": "npm --workspace web run test:e2e",
+    "lint": "npm --workspace server run lint && npm --workspace web run lint",
+    "typecheck": "npm --workspace server run typecheck && npm --workspace web run typecheck",
+    "db:generate": "npm --workspace server run db:generate",
+    "db:migrate": "npm --workspace server run db:migrate",
+    "db:deploy": "npm --workspace server run db:deploy",
+    "db:seed": "npm --workspace server run db:seed"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  },
+  "engines": {
+    "node": ">=22.12"
+  }
+}

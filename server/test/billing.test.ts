@@ -1,0 +1,378 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { formatInTimeZone } from "date-fns-tz";
+import { prisma } from "../src/db";
+import { login, testAgent } from "./helpers";
+import {
+  ADMIN_EMAIL,
+  resetDatabase,
+  seedAdmin,
+  seedMember,
+  TEST_PASSWORD,
+} from "./setup";
+
+const JAN = { year: 2026, month: 1 } as const;
+const FEB = { year: 2026, month: 2 } as const;
+const MAR = { year: 2026, month: 3 } as const;
+
+interface ChargeDto {
+  id: string;
+  userId: string;
+  amountCents: number;
+  paidCents: number;
+  status: string;
+  user: { email: string };
+}
+
+beforeEach(resetDatabase);
+
+async function adminAgent() {
+  await seedAdmin();
+  const agent = testAgent();
+  await login(agent, ADMIN_EMAIL);
+  return agent;
+}
+
+async function seedThreeMembers() {
+  const anna = await seedMember({
+    email: "anna@example.test",
+    name: "Anna",
+    joinedAt: new Date("2025-01-01T12:00:00.000Z"),
+  });
+  const bruno = await seedMember({
+    email: "bruno@example.test",
+    name: "Bruno",
+    joinedAt: new Date("2025-02-01T12:00:00.000Z"),
+  });
+  const carla = await seedMember({
+    email: "carla@example.test",
+    name: "Carla",
+    joinedAt: new Date("2025-03-01T12:00:00.000Z"),
+  });
+  return { anna, bruno, carla };
+}
+
+async function createPeriod(
+  agent: ReturnType<typeof testAgent>,
+  year: number,
+  month: number,
+) {
+  const response = await agent.post("/api/periods").send({ year, month });
+  expect(response.status).toBe(201);
+  return response.body.period as { id: string; label: string; dueDate: string };
+}
+
+async function getCharges(
+  agent: ReturnType<typeof testAgent>,
+  periodId: string,
+): Promise<ChargeDto[]> {
+  const response = await agent.get(`/api/periods/${periodId}`);
+  expect(response.status).toBe(200);
+  return response.body.period.charges as ChargeDto[];
+}
+
+describe("period creation and regeneration", () => {
+  it("creates one charge per active member summing exactly to the monthly cost", async () => {
+    const agent = await adminAgent();
+    const { anna, bruno, carla } = await seedThreeMembers();
+
+    const period = await createPeriod(agent, JAN.year, JAN.month);
+
+    expect(period.label).toBe("Gennaio 2026");
+    const dueDate = formatInTimeZone(new Date(period.dueDate), "Europe/Rome", "yyyy-MM-dd");
+    expect(dueDate).toBe("2026-01-18");
+
+    const charges = await getCharges(agent, period.id);
+    expect(charges).toHaveLength(3);
+    expect(charges.reduce((sum, charge) => sum + charge.amountCents, 0)).toBe(2099);
+
+    const byUser = new Map(charges.map((charge) => [charge.userId, charge]));
+    // Sorted by joinedAt ASC: Anna and Bruno receive the extra cent.
+    expect(byUser.get(anna.id)?.amountCents).toBe(700);
+    expect(byUser.get(bruno.id)?.amountCents).toBe(700);
+    expect(byUser.get(carla.id)?.amountCents).toBe(699);
+    expect(charges.every((charge) => charge.status === "PENDING")).toBe(true);
+  });
+
+  it("regeneration is idempotent", async () => {
+    const agent = await adminAgent();
+    await seedThreeMembers();
+    const period = await createPeriod(agent, JAN.year, JAN.month);
+    const before = await getCharges(agent, period.id);
+
+    const first = await agent.post(`/api/periods/${period.id}/generate`);
+    const second = await agent.post(`/api/periods/${period.id}/generate`);
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+
+    const after = await getCharges(agent, period.id);
+    expect(after).toHaveLength(before.length);
+    expect(
+      Object.fromEntries(after.map((charge) => [charge.id, charge.amountCents])),
+    ).toEqual(Object.fromEntries(before.map((charge) => [charge.id, charge.amountCents])));
+
+    const secondBody = second.body.period as {
+      chargeCount: number;
+      charges: Array<{ amountCents: number }>;
+    };
+    expect(secondBody.chargeCount).toBe(3);
+    expect(secondBody.charges.reduce((sum, charge) => sum + charge.amountCents, 0)).toBe(
+      2099,
+    );
+  });
+
+  it("regeneration adds newly active members without touching paid charges", async () => {
+    const agent = await adminAgent();
+    const { anna } = await seedThreeMembers();
+    const period = await createPeriod(agent, JAN.year, JAN.month);
+    const janCharges = await getCharges(agent, period.id);
+    const annaCharge = janCharges.find((charge) => charge.userId === anna.id)!;
+
+    const payment = await agent.post("/api/payments").send({
+      userId: anna.id,
+      amountCents: 700,
+      paidAt: "2026-01-10",
+      method: "BANK",
+    });
+    expect(payment.status).toBe(201);
+
+    await seedMember({
+      email: "dario@example.test",
+      name: "Dario",
+      joinedAt: new Date("2025-04-01T12:00:00.000Z"),
+    });
+
+    const regenerate = await agent.post(`/api/periods/${period.id}/generate`);
+    expect(regenerate.status).toBe(200);
+
+    const charges = await getCharges(agent, period.id);
+    expect(charges).toHaveLength(4);
+
+    // Contract: paid charges are never re-priced, so the new 4-way split applies
+    // only to the three unpaid members (525 + 525 + 524); Anna keeps her 700.
+    const byEmail = new Map(charges.map((charge) => [charge.user.email, charge]));
+    expect(byEmail.get("anna@example.test")).toMatchObject({
+      id: annaCharge.id,
+      amountCents: 700,
+      status: "PAID",
+    });
+    expect(byEmail.get("bruno@example.test")?.amountCents).toBe(525);
+    expect(byEmail.get("carla@example.test")?.amountCents).toBe(525);
+    expect(byEmail.get("dario@example.test")?.amountCents).toBe(524);
+    expect(charges.reduce((sum, charge) => sum + charge.amountCents, 0)).toBe(2274);
+  });
+});
+
+describe("payments and FIFO allocation", () => {
+  it("allocates a full payment to the oldest charge first", async () => {
+    const agent = await adminAgent();
+    const { anna } = await seedThreeMembers();
+    const january = await createPeriod(agent, JAN.year, JAN.month);
+    const february = await createPeriod(agent, FEB.year, FEB.month);
+
+    const janCharge = (await getCharges(agent, january.id)).find(
+      (charge) => charge.userId === anna.id,
+    )!;
+    const febCharge = (await getCharges(agent, february.id)).find(
+      (charge) => charge.userId === anna.id,
+    )!;
+
+    const response = await agent.post("/api/payments").send({
+      userId: anna.id,
+      amountCents: janCharge.amountCents,
+      paidAt: "2026-01-10",
+      method: "BANK",
+    });
+
+    expect(response.status).toBe(201);
+    expect(response.body.unallocatedCents).toBe(0);
+    expect(response.body.payment.allocations).toHaveLength(1);
+    expect(response.body.payment.allocations[0].chargeId).toBe(janCharge.id);
+
+    const updatedJan = await prisma.charge.findUniqueOrThrow({ where: { id: janCharge.id } });
+    const updatedFeb = await prisma.charge.findUniqueOrThrow({ where: { id: febCharge.id } });
+    expect(updatedJan.status).toBe("PAID");
+    expect(updatedJan.paidCents).toBe(updatedJan.amountCents);
+    expect(updatedFeb.status).toBe("PENDING");
+    expect(updatedFeb.paidCents).toBe(0);
+  });
+
+  it("marks a partially paid charge as PARTIAL", async () => {
+    const agent = await adminAgent();
+    const { bruno } = await seedThreeMembers();
+    const period = await createPeriod(agent, JAN.year, JAN.month);
+    const charge = (await getCharges(agent, period.id)).find(
+      (item) => item.userId === bruno.id,
+    )!;
+
+    const response = await agent.post("/api/payments").send({
+      userId: bruno.id,
+      amountCents: 100,
+      paidAt: "2026-01-10",
+      method: "CASH",
+    });
+
+    expect(response.status).toBe(201);
+    expect(response.body.unallocatedCents).toBe(0);
+
+    const stored = await prisma.charge.findUniqueOrThrow({ where: { id: charge.id } });
+    expect(stored.status).toBe("PARTIAL");
+    expect(stored.paidCents).toBe(100);
+  });
+
+  it("keeps an overpayment as unallocated and marks the charge PAID", async () => {
+    const agent = await adminAgent();
+    const { carla } = await seedThreeMembers();
+    const period = await createPeriod(agent, JAN.year, JAN.month);
+    const charge = (await getCharges(agent, period.id)).find(
+      (item) => item.userId === carla.id,
+    )!;
+    expect(charge.amountCents).toBe(699);
+
+    const response = await agent.post("/api/payments").send({
+      userId: carla.id,
+      amountCents: 1000,
+      paidAt: "2026-01-10",
+      method: "BANK",
+    });
+
+    expect(response.status).toBe(201);
+    expect(response.body.unallocatedCents).toBe(301);
+    expect(response.body.payment.allocations).toHaveLength(1);
+    expect(response.body.payment.allocations[0].amountCents).toBe(699);
+
+    const stored = await prisma.charge.findUniqueOrThrow({ where: { id: charge.id } });
+    expect(stored.status).toBe("PAID");
+    expect(stored.paidCents).toBe(699);
+  });
+
+  it("reverses allocations and statuses when a payment is deleted", async () => {
+    const agent = await adminAgent();
+    const { carla } = await seedThreeMembers();
+    const period = await createPeriod(agent, JAN.year, JAN.month);
+    const charge = (await getCharges(agent, period.id)).find(
+      (item) => item.userId === carla.id,
+    )!;
+
+    const created = await agent.post("/api/payments").send({
+      userId: carla.id,
+      amountCents: 1000,
+      paidAt: "2026-01-10",
+      method: "BANK",
+    });
+    expect(created.status).toBe(201);
+    const paymentId = created.body.payment.id as string;
+
+    const deleted = await agent.delete(`/api/payments/${paymentId}`);
+    expect(deleted.status).toBe(204);
+
+    const stored = await prisma.charge.findUniqueOrThrow({ where: { id: charge.id } });
+    expect(stored.paidCents).toBe(0);
+    expect(stored.status).toBe("PENDING");
+    expect(await prisma.paymentAllocation.count()).toBe(0);
+    expect(await prisma.payment.count()).toBe(0);
+  });
+});
+
+describe("payment reports", () => {
+  async function submitReport(email: string, amountCents: number): Promise<string> {
+    const agent = testAgent();
+    await login(agent, email);
+    const response = await agent.post("/api/me/reports").send({
+      amountCents,
+      paidAt: "2026-01-10",
+      method: "BANK",
+    });
+    expect(response.status).toBe(201);
+    return response.body.report.id as string;
+  }
+
+  it("approving a report creates a payment, allocates it and marks APPROVED", async () => {
+    const agent = await adminAgent();
+    const { anna } = await seedThreeMembers();
+    await createPeriod(agent, JAN.year, JAN.month);
+    const reportId = await submitReport(anna.email, 700);
+
+    const response = await agent.post(`/api/reports/${reportId}/approve`).send({});
+
+    expect(response.status).toBe(200);
+    expect(response.body.payment.amountCents).toBe(700);
+
+    const report = await prisma.paymentReport.findUniqueOrThrow({ where: { id: reportId } });
+    expect(report.status).toBe("APPROVED");
+    expect(report.paymentId).not.toBeNull();
+    expect(report.reviewedAt).not.toBeNull();
+
+    const charge = await prisma.charge.findFirstOrThrow({ where: { userId: anna.id } });
+    expect(charge.status).toBe("PAID");
+    expect(charge.paidCents).toBe(700);
+
+    const duplicate = await agent.post(`/api/reports/${reportId}/approve`).send({});
+    expect(duplicate.status).toBe(409);
+    expect(await prisma.payment.count()).toBe(1);
+  });
+
+  it("rejecting a report stores the admin note and creates no payment", async () => {
+    const agent = await adminAgent();
+    const { bruno } = await seedThreeMembers();
+    await createPeriod(agent, JAN.year, JAN.month);
+    const reportId = await submitReport(bruno.email, 700);
+
+    const response = await agent
+      .post(`/api/reports/${reportId}/reject`)
+      .send({ adminNote: "Bonifico non ricevuto" });
+
+    expect(response.status).toBe(200);
+    expect(response.body.report.status).toBe("REJECTED");
+    expect(response.body.report.adminNote).toBe("Bonifico non ricevuto");
+
+    expect(await prisma.payment.count()).toBe(0);
+    const charge = await prisma.charge.findFirstOrThrow({ where: { userId: bruno.id } });
+    expect(charge.status).toBe("PENDING");
+    expect(charge.paidCents).toBe(0);
+
+    const duplicate = await agent
+      .post(`/api/reports/${reportId}/reject`)
+      .send({ adminNote: "again" });
+    expect(duplicate.status).toBe(409);
+  });
+});
+
+describe("period deletion", () => {
+  it("refuses to delete a period that has payment allocations", async () => {
+    const agent = await adminAgent();
+    const { anna } = await seedThreeMembers();
+    const period = await createPeriod(agent, JAN.year, JAN.month);
+
+    await agent.post("/api/payments").send({
+      userId: anna.id,
+      amountCents: 100,
+      paidAt: "2026-01-10",
+      method: "BANK",
+    });
+
+    const response = await agent.delete(`/api/periods/${period.id}`);
+    expect(response.status).toBe(409);
+    expect(await prisma.billingPeriod.count()).toBe(1);
+  });
+
+  it("deletes a period without payments and cascades its charges", async () => {
+    const agent = await adminAgent();
+    await seedThreeMembers();
+    const period = await createPeriod(agent, MAR.year, MAR.month);
+
+    const response = await agent.delete(`/api/periods/${period.id}`);
+    expect(response.status).toBe(204);
+    expect(await prisma.billingPeriod.count()).toBe(0);
+    expect(await prisma.charge.count()).toBe(0);
+  });
+});
+
+// Sanity check that seeded passwords are usable by the shared helper.
+describe("member authentication helper", () => {
+  it("logs a seeded member in", async () => {
+    const member = await seedMember({ email: "login@example.test" });
+    const agent = testAgent();
+    const response = await login(agent, member.email, TEST_PASSWORD);
+    expect(response.body.user.email).toBe(member.email);
+  });
+});

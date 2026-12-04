@@ -1,0 +1,210 @@
+// Spotify Family Dashboard - data model
+// SQLite does not support native enums in Prisma: status fields are strings
+// validated in the application layer (see src/lib/constants.ts).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String?
+  role         String   @default("MEMBER") // ADMIN | MEMBER
+  status       String   @default("INVITED") // ACTIVE | INVITED | SUSPENDED
+  spotifyName  String?
+  notes        String?
+  joinedAt     DateTime @default(now())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  sessions         Session[]
+  authTokens       AuthToken[]
+  charges          Charge[]
+  payments         Payment[]
+  reports          PaymentReport[]
+  emails           EmailLog[]
+  auditLogs        AuditLog[]      @relation("AuditActor")
+  recordedPayments Payment[]       @relation("RecordedBy")
+  reviewedReports  PaymentReport[] @relation("ReviewedBy")
+
+  @@index([status])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  ip        String?
+  userAgent String?
+
+  @@index([userId])
+}
+
+model AuthToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  type      String // INVITE | PASSWORD_RESET
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, type])
+}
+
+model Settings {
+  id                  Int      @id @default(1)
+  planName            String   @default("Spotify Premium Family")
+  monthlyCostCents    Int      @default(2099)
+  currency            String   @default("EUR")
+  billingDay          Int      @default(1)
+  dueDay              Int      @default(18)
+  reminderBeforeDays  String   @default("3")
+  reminderAfterDays   String   @default("3,7")
+  emailFrom           String   @default("spotify@example.com")
+  emailReplyTo        String?
+  iban                String?
+  accountHolder       String?
+  bankEnabled         Boolean  @default(true)
+  cashEnabled         Boolean  @default(true)
+  paymentInstructions String?
+  locale              String   @default("it")
+  timezone            String   @default("Europe/Rome")
+  registrationOpen    Boolean  @default(false)
+  updatedAt           DateTime @updatedAt
+}
+
+model BillingPeriod {
+  id             String   @id @default(cuid())
+  year           Int
+  month          Int // 1-12
+  label          String
+  totalCostCents Int
+  dueDate        DateTime
+  status         String   @default("OPEN") // OPEN | CLOSED
+  notes          String?
+  createdAt      DateTime @default(now())
+
+  charges Charge[]
+
+  @@unique([year, month])
+}
+
+model Charge {
+  id             String        @id @default(cuid())
+  periodId       String
+  period         BillingPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  amountCents    Int
+  paidCents      Int           @default(0)
+  dueDate        DateTime
+  status         String        @default("PENDING") // PENDING | PARTIAL | PAID | WAIVED
+  waived         Boolean       @default(false)
+  lastReminderAt DateTime?
+  reminderCount  Int           @default(0)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  allocations PaymentAllocation[]
+  reports     PaymentReport[]
+
+  @@unique([periodId, userId])
+  @@index([userId, status])
+  @@index([dueDate])
+}
+
+model Payment {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  amountCents  Int
+  paidAt       DateTime @default(now())
+  method       String   @default("BANK") // BANK | CASH | OTHER
+  reference    String?
+  notes        String?
+  recordedById String?
+  recordedBy   User?    @relation("RecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime @default(now())
+
+  allocations PaymentAllocation[]
+  report      PaymentReport?
+
+  @@index([userId, paidAt])
+}
+
+model PaymentAllocation {
+  id          String  @id @default(cuid())
+  paymentId   String
+  payment     Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  chargeId    String
+  charge      Charge  @relation(fields: [chargeId], references: [id], onDelete: Cascade)
+  amountCents Int
+
+  @@unique([paymentId, chargeId])
+  @@index([chargeId])
+}
+
+model PaymentReport {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chargeId     String?
+  charge       Charge?   @relation(fields: [chargeId], references: [id], onDelete: SetNull)
+  amountCents  Int
+  paidAt       DateTime
+  method       String    @default("BANK")
+  note         String?
+  status       String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  adminNote    String?
+  reviewedById String?
+  reviewedBy   User?     @relation("ReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt   DateTime?
+  paymentId    String?   @unique
+  payment      Payment?  @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  createdAt    DateTime  @default(now())
+
+  @@index([status, createdAt])
+}
+
+model EmailLog {
+  id        String    @id @default(cuid())
+  userId    String?
+  user      User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  to        String
+  type      String // INVITE | PASSWORD_RESET | REMINDER | PAYMENT_CONFIRMED | PAYMENT_REJECTED | RECEIPT | TEST
+  subject   String
+  status    String    @default("QUEUED") // QUEUED | SENT | FAILED
+  error     String?
+  dedupeKey String?   @unique
+  meta      String?
+  sentAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([createdAt])
+  @@index([userId])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  actor     User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  action    String
+  entity    String
+  entityId  String?
+  data      String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}

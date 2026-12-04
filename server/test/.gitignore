@@ -1,0 +1,2 @@
+# Temporary SQLite database used by the Vitest suite.
+.tmp/
