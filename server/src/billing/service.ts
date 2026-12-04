@@ -47,13 +47,20 @@ export async function allocatePaymentFifo(
   let remaining = input.amountCents;
   const allocations: AllocationSummary[] = [];
 
+  // "Oldest" is the billing period, not the row creation date: a period for a
+  // past month created today is still paid before the current month.
   const charges = await client.charge.findMany({
     where: {
       userId: input.userId,
       waived: false,
       status: { in: ["PENDING", "PARTIAL"] },
     },
-    orderBy: [{ dueDate: "asc" }, { createdAt: "asc" }],
+    orderBy: [
+      { period: { year: "asc" } },
+      { period: { month: "asc" } },
+      { dueDate: "asc" },
+      { createdAt: "asc" },
+    ],
   });
 
   for (const charge of charges) {

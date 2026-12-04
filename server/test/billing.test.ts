@@ -257,6 +257,46 @@ describe("payments and FIFO allocation", () => {
     expect(updatedFeb.paidCents).toBe(0);
   });
 
+  it("orders FIFO by billing period, not by creation date or due date", async () => {
+    const agent = await adminAgent();
+    const { anna } = await seedThreeMembers();
+    // December is created first, November afterwards; November's due date is
+    // pushed later on purpose to prove the order follows the period.
+    const december = await createPeriod(agent, 2026, 12);
+    const november = await createPeriod(agent, 2026, 11);
+    const patched = await agent
+      .patch(`/api/periods/${november.id}`)
+      .send({ dueDate: "2026-12-25" });
+    expect(patched.status).toBe(200);
+
+    const novCharge = (await getCharges(agent, november.id)).find(
+      (charge) => charge.userId === anna.id,
+    )!;
+    const decCharge = (await getCharges(agent, december.id)).find(
+      (charge) => charge.userId === anna.id,
+    )!;
+
+    const response = await agent.post("/api/payments").send({
+      userId: anna.id,
+      amountCents: novCharge.amountCents + 75,
+      paidAt: "2026-12-04",
+      method: "BANK",
+    });
+
+    expect(response.status).toBe(201);
+    expect(response.body.unallocatedCents).toBe(0);
+    const allocated = new Map<string, number>(
+      response.body.payment.allocations.map(
+        (allocation: { chargeId: string; amountCents: number }) => [
+          allocation.chargeId,
+          allocation.amountCents,
+        ],
+      ),
+    );
+    expect(allocated.get(novCharge.id)).toBe(novCharge.amountCents);
+    expect(allocated.get(decCharge.id)).toBe(75);
+  });
+
   it("pays the selected period first, then falls back to the oldest ones", async () => {
     const agent = await adminAgent();
     const { anna } = await seedThreeMembers();

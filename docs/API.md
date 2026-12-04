@@ -453,7 +453,7 @@ Details:
 - `method` is `BANK`, `CASH` or `OTHER`.
 - `from` / `to` are inclusive dates interpreted in the app timezone.
 - `GET` is paginated and sorted by `paidAt` descending.
-- `POST` requires `amountCents > 0`. It allocates to charges with status `PENDING` or `PARTIAL`, `waived = false`, ordered by `dueDate ASC, createdAt ASC`. Any excess over the current debt is returned as `unallocatedCents`; the payment is accepted and the excess is not attached to a charge.
+- `POST` requires `amountCents > 0`. It allocates to charges with status `PENDING` or `PARTIAL`, `waived = false`, ordered by billing period (`year ASC, month ASC`) and then `dueDate ASC, createdAt ASC` — a past month created later is still paid first. Any excess over the current debt is returned as `unallocatedCents`; the payment is accepted and the excess is not attached to a charge.
 - `periodId` (optional) selects the quota to pay first. The quota of that period is settled before the FIFO pass; if it is already paid or the amount exceeds it, the rest follows the normal FIFO order. A period without a quota for the member returns `400` and nothing is saved.
 - A successful payment sends a best-effort confirmation email.
 - `DELETE` reverses all allocations and recomputes the affected charges.

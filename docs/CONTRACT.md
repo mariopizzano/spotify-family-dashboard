@@ -57,10 +57,13 @@ when unpaid, or waived (kept as history, excluded from totals) when paid.
 ### Payment allocation
 
 Payments are allocated **FIFO** to the member's oldest unpaid charges
-(`status IN (PENDING, PARTIAL)`, `waived = false`) ordered by
-`dueDate ASC, createdAt ASC`. A payment can exceed the debt: the excess is
-stored as an unallocated payment (`unallocatedCents` in the response). Never
-allocate to `WAIVED` or already `PAID` charges.
+(`status IN (PENDING, PARTIAL)`, `waived = false`) ordered by **billing period**
+(`period.year ASC, period.month ASC`), then `dueDate ASC, createdAt ASC`. The
+order follows the month the charge refers to, not when the row was created: a
+November period created today is still paid before December. A payment can
+exceed the debt: the excess is stored as an unallocated payment
+(`unallocatedCents` in the response). Never allocate to `WAIVED` or already
+`PAID` charges.
 
 When allocating, write `PaymentAllocation` rows and update
 `Charge.paidCents` + `Charge.status`:
