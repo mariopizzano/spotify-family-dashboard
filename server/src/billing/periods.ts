@@ -11,11 +11,7 @@ import {
   parseBody,
   parseQuery,
 } from "../lib/http";
-import {
-  daysInMonth,
-  periodLabel,
-  zonedDateTime,
-} from "../lib/dates";
+import { periodLabel, zonedDateTime } from "../lib/dates";
 import { formatInTimeZone } from "date-fns-tz";
 import { isoDateSchema } from "../lib/schemas";
 import { CHARGE_STATUSES } from "../lib/constants";
@@ -58,10 +54,6 @@ const chargeUpdateSchema = z.object({
   waived: z.boolean().optional(),
 });
 
-function endOfPeriodMonth(year: number, month: number, timezone: string): Date {
-  return zonedDateTime(year, month, daysInMonth(year, month), 23, 59, timezone);
-}
-
 async function createPeriodWithCharges(year: number, month: number, settings: Settings) {
   const existing = await prisma.billingPeriod.findUnique({
     where: { year_month: { year, month } },
@@ -71,9 +63,10 @@ async function createPeriodWithCharges(year: number, month: number, settings: Se
   }
 
   const dueDate = zonedDateTime(year, month, settings.dueDay, 12, 0, settings.timezone);
-  const endOfMonth = endOfPeriodMonth(year, month, settings.timezone);
+  // Every active member gets a quota: the admin decides which month to bill,
+  // so a past period created today is populated with the current family.
   const members = await prisma.user.findMany({
-    where: { status: "ACTIVE", joinedAt: { lte: endOfMonth } },
+    where: { status: "ACTIVE" },
     orderBy: [{ joinedAt: "asc" }, { id: "asc" }],
     select: { id: true },
   });
@@ -143,15 +136,14 @@ export async function ensureCurrentPeriod(settingsArg?: Settings): Promise<void>
  * When a paid quota shrinks, the covering payments are shrunk by the same
  * amount: the difference is not left behind as credit.
  */
-export async function regeneratePeriod(periodId: string, settings: Settings) {
+export async function regeneratePeriod(periodId: string, _settings: Settings) {
   const period = await prisma.billingPeriod.findUnique({ where: { id: periodId } });
   if (!period) {
     throw notFound("Periodo non trovato");
   }
 
-  const endOfMonth = endOfPeriodMonth(period.year, period.month, settings.timezone);
   const members = await prisma.user.findMany({
-    where: { status: "ACTIVE", joinedAt: { lte: endOfMonth } },
+    where: { status: "ACTIVE" },
     orderBy: [{ joinedAt: "asc" }, { id: "asc" }],
     select: { id: true },
   });

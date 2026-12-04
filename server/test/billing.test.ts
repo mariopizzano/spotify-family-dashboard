@@ -96,6 +96,28 @@ describe("period creation and regeneration", () => {
     expect(charges.every((charge) => charge.status === "PENDING")).toBe(true);
   });
 
+  it("fills a past period with the members that are active today", async () => {
+    const agent = await adminAgent();
+    // Both members joined in December: November still gets their quota,
+    // because the admin decides which month to bill.
+    await seedMember({
+      email: "anna@example.test",
+      name: "Anna",
+      joinedAt: new Date("2026-12-04T09:00:00.000Z"),
+    });
+    await seedMember({
+      email: "bruno@example.test",
+      name: "Bruno",
+      joinedAt: new Date("2026-12-04T09:05:00.000Z"),
+    });
+
+    const period = await createPeriod(agent, 2026, 11);
+    const charges = await getCharges(agent, period.id);
+
+    expect(charges).toHaveLength(3);
+    expect(charges.reduce((sum, charge) => sum + charge.amountCents, 0)).toBe(2099);
+  });
+
   it("regeneration is idempotent", async () => {
     const agent = await adminAgent();
     await seedThreeMembers();

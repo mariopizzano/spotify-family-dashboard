@@ -39,7 +39,9 @@ Monthly charge for each active member = equal split of
 the first members sorted by `joinedAt ASC, id ASC`. Use `splitCents()` from
 `server/src/lib/money.ts`.
 
-Only `User.status === "ACTIVE"` accounts receive charges. `ADMIN` accounts are
+Only `User.status === "ACTIVE"` accounts receive charges, regardless of
+`joinedAt`: the admin explicitly chooses the month to bill, so creating a past
+period fills it with the family that is active today. `ADMIN` accounts are
 family-plan members too: the admin is included in the split and receives a
 charge like every other active account.
 
