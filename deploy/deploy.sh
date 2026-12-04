@@ -32,6 +32,7 @@ done
 log "creo il pacchetto"
 rm -f "$TARBALL"
 tar -czf "$TARBALL" \
+  --owner=0 --group=0 --numeric-owner \
   --exclude=node_modules \
   --exclude=web/dist \
   --exclude=server/dist \
